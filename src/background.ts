@@ -5,6 +5,7 @@
 import { createDedupGate } from "./lib/dedup";
 import { createGitHubClient } from "./lib/github";
 import { createLeetCodeClient } from "./lib/leetcode";
+import { createNotificationRouter } from "./lib/notification-router";
 import { createOrchestrator, type SyncConfig } from "./lib/orchestrator";
 
 const ALARM_NAME = "leetcode-safety-poll";
@@ -77,14 +78,34 @@ async function buildOrchestrator() {
   });
 }
 
-function notifyUser(title: string, message: string, _url?: string) {
-  chrome.notifications.create({
+const notificationRouter = createNotificationRouter(
+  chrome.storage.session as unknown as Parameters<typeof createNotificationRouter>[0],
+);
+
+function notifyUser(title: string, message: string, url?: string) {
+  const notificationId = `leetcode-sync-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  chrome.notifications.create(notificationId, {
     type: "basic",
     iconUrl: chrome.runtime.getURL("icons/icon-128.png"),
     title,
     message,
   });
+  if (url) {
+    void notificationRouter.setUrl(notificationId, url);
+  }
 }
+
+chrome.notifications.onClicked.addListener(async notificationId => {
+  const url = await notificationRouter.takeUrl(notificationId);
+  if (url) {
+    chrome.tabs.create({ url });
+    chrome.notifications.clear(notificationId);
+  }
+});
+
+chrome.notifications.onClosed.addListener(notificationId => {
+  void notificationRouter.takeUrl(notificationId);
+});
 
 // -- Lifecycle -------------------------------------------------------------
 
